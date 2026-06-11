@@ -1,0 +1,87 @@
+UART REGISTERS
+
+UBRR = Baud Rate Register
+    H -> High byte
+    L -> Low byte
+
+UCSR = Control & Status Register
+    A -> Status
+    B -> Enable features
+    C -> Character format
+
+UDR = Data Register
+
+
+UART BITS
+
+TXEN = Transmit Enable
+RXEN = Receive Enable
+
+UDRE = Data Register Empty
+
+UCSZ = Character Size
+3. The registers you must know (UART0 on Uno)
+
+The ATmega328P names its one hardware UART “USART0”. All its registers end with 0. Here’s the complete set that matters for transmitting.
+Register map – a street of houses
+
+Imagine each register as a house on a street, each with 8 rooms (bits). The rooms have names. I’ll list only the rooms (bits) we need for transmission.
+House (Register)	Purpose	Key rooms (bits) we use
+UCSR0A	Status flags (read‑only mostly)	UDRE0 – bit 5: “Data Register Empty” flag. 1 = buffer ready for a new byte.
+UCSR0B	Enable / interrupt controls	TXEN0 – bit 3: Transmitter Enable. Set to 1 to power up the transmitter.
+UCSR0C	Frame format (data bits, parity, stop bits)	Often left at default (8 data, 1 stop, no parity). We’ll not modify it, but it must be set.
+UBRR0H / UBRR0L	Baud rate (speed) value, split into two 8‑bit registers	Together they form a 12‑bit number that sets the bit clock.
+UDR0	The transmit/receive data buffer	Write the character you want to send here.
+
+Notice how the “sub‑registers” (bit fields like TXEN0, UDRE0) are just named bits inside these registers. The datasheet gives them friendly names so you don’t have to remember bit positions.
+4. The mental path to send one character
+
+Let’s walk the complete choreography. I’ll use the exact register names as they appear in Arduino code.
+Step 1 – Set the baud rate (UBRR0H / UBRR0L)
+
+The baud generator needs to know how fast to shift bits. You compute a value from the CPU clock and the desired baud (for 16 MHz and 9600 baud, it’s 103). This value is split across two registers because it’s up to 12 bits.
+c
+
+UBRR0H = (103 >> 8);   // high byte
+UBRR0L = 103;          // low byte
+
+Now the internal clock is ticking at the right speed, but nothing else is running yet.
+Step 2 – Enable the transmitter (UCSR0B)
+
+We must “wake up” the transmitter hardware by setting the TXEN0 bit in UCSR0B. Without this, writing to UDR0 has no effect.
+c
+
+UCSR0B = (1 << TXEN0);   // sets bit 3, all others 0
+
+Inside UCSR0B house, room number 3 now has a 1. This connects the power to the transmitter. (We haven’t enabled the receiver; we don’t need it.)
+Step 3 – Configure frame format (UCSR0C)
+
+We want the typical “8N1” frame: 8 data bits, no parity, 1 stop bit. On reset, UCSR0C usually defaults to this, but safe code sets it explicitly:
+c
+
+UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);   // 8‑bit characters
+
+The bits UCSZ01 and UCSZ00 together select the character size. Here we’re setting them to 0b011 (8 bits). The stop‑bit and parity bits remain 0, which means 1 stop bit, no parity.
+Step 4 – Wait for the buffer to be empty (UCSR0A)
+
+The transmit buffer UDR0 can hold one byte. At power‑up it is empty, but after you send a byte, you must wait until the shift register has taken the previous byte and the buffer is free again. This state is indicated by the UDRE0 flag in UCSR0A. If UDRE0 is 1, you can safely write to UDR0. So you poll:
+c
+
+while (!(UCSR0A & (1 << UDRE0)));   // wait until bit 5 becomes 1
+
+Step 5 – Drop the character into the data register (UDR0)
+
+Now simply write the ASCII value of your character.
+c
+
+UDR0 = 'A';   // load 0x41 into the transmit buffer
+
+The moment you write this, the hardware automatically starts shifting out the start bit, the 8 data bits, and the stop bit. You don’t have to do anything else.
+Optional – Wait for transmit complete (TXC0)
+
+After loading UDR0, the byte may still be inside the shift register (sending). If you want to ensure the character is fully gone before proceeding (e.g., before turning off the transmitter), you can wait for the TXC0 flag in UCSR0A:
+c
+
+while (!(UCSR0A & (1 << TXC0)));   // wait until transmission fully finishes
+
+This is not required just to send the next byte; the UDRE0 poll alone is enough to let you queue another byte without overwriting the one still sending.

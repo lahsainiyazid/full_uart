@@ -1,0 +1,22 @@
+UART REGISTERS
+
+UBRR = Baud Rate Register
+    H -> High byte
+    L -> Low byte
+
+UCSR = Control & Status Register
+    A -> Status
+    B -> Enable features
+    C -> Character format
+
+UDR = Data Register
+
+
+UART BITS
+
+TXEN = Transmit Enable
+RXEN = Receive Enable
+
+UDRE = Data Register Empty
+
+UCSZ = Character Size
